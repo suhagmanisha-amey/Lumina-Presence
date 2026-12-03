@@ -68,6 +68,33 @@ lumina publish --all   # posts everything approved
 lumina status          # counts by stage
 ```
 
+### Text reels
+
+Instagram can't take a caption with no media, so a draft without a photo or
+video from your library now gets a **text reel**: the post's key lines shown
+one at a time on a plain background, about 15 to 25 seconds, 1080×1920. The
+caption writer drafts the lines from the caption, they're rendered locally
+(Pillow + ffmpeg), and the file lands in `assets/library/reel-<draft id>.mp4`,
+which the publisher already posts as a Reel.
+
+```bash
+lumina discover                  # reels for drafts with no library media
+lumina discover --reels always   # every draft becomes a reel
+lumina reel <id>                 # new script + re-render for one draft
+lumina reel <id> --replace       # swap a library photo for a reel
+```
+
+Set colours, font and the footer line under `reels:` in `config/brand.yaml`.
+The review page lists each reel's on-screen lines in order. Two things to know:
+
+- **Upload the reel before publishing.** Like every asset, the file must be
+  reachable at `MEDIA_BASE_URL/reel-<id>.mp4`; Instagram fetches it from there.
+- **The audio is silent.** The API can't attach licensed music. Add a sound in
+  the Instagram app after it goes live if you want one.
+
+Re-rendering an approved draft sends it back to the queue, since what you
+approved has changed.
+
 ### Learning from peers in your niche
 
 ```bash

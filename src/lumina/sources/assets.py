@@ -77,6 +77,9 @@ def load_library(
     for path in sorted(root.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in MEDIA_SUFFIXES:
             continue
+        # Reels this tool rendered belong to one draft; never offer them to another.
+        if path.name.startswith("reel-"):
+            continue
 
         asset_id = _asset_id(path)
         if asset_id in exclude:

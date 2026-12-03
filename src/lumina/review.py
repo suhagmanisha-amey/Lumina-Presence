@@ -85,6 +85,13 @@ def _card(draft: Draft, config: Config) -> str:
         f'<p class="caption">{esc(draft.full_caption(config.call_to_action))}</p>',
     ]
 
+    if draft.reel_script:
+        lines = "".join(f"<li>{esc(line)}</li>" for line in draft.reel_script)
+        parts.append(
+            '<p class="note"><strong>Reel, on screen in order.</strong></p>'
+            f'<ol class="sources">{lines}</ol>'
+        )
+
     if draft.alt_text:
         parts.append(f'<p class="note"><strong>Alt text.</strong> {esc(draft.alt_text)}</p>')
     if draft.rationale:
