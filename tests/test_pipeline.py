@@ -587,3 +587,61 @@ def test_missing_config_file_raises_a_readable_error(tmp_path):
 
     with pytest.raises(ConfigError, match="No config at"):
         load_config(tmp_path / "nope.yaml")
+
+
+# --- text reels ------------------------------------------------------------
+
+import shutil
+import subprocess
+
+from lumina.reels import (
+    ReelError,
+    ReelStyle,
+    _hex,
+    clean_beat,
+    render_reel,
+)
+
+
+def test_clean_beat_turns_dashes_into_commas_and_drops_emoji_and_tags():
+    out = clean_beat("Your idea got ignored — then credited 🔥 #presence")
+    assert "—" not in out and "🔥" not in out and "#" not in out
+    assert out == "Your idea got ignored, then credited"
+
+
+def test_clean_beat_keeps_hyphenated_words():
+    assert clean_beat("A well-run meeting - always") == "A well-run meeting, always"
+
+
+def test_hex_rejects_nonsense():
+    assert _hex("#fff") == (255, 255, 255)
+    with pytest.raises(ReelError):
+        _hex("navy")
+
+
+def test_reels_when_validates(tmp_path):
+    assert make_config().reels_when == "missing_media"
+    assert make_config(reels={"when": "always"}).reels_when == "always"
+    from lumina.config import ConfigError
+
+    with pytest.raises(ConfigError):
+        _ = make_config(reels={"when": "sometimes"}).reels_when
+
+
+def test_library_skips_generated_reels(tmp_path):
+    (tmp_path / "reel-20260101-abc123.mp4").write_bytes(b"fake")
+    (tmp_path / "clip.mp4").write_bytes(b"fake-video")
+    assert [a.filename for a in load_library(tmp_path)] == ["clip.mp4"]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
+def test_render_reel_writes_a_vertical_h264_with_audio(tmp_path):
+    path = render_reel(["First line.", "Second."], tmp_path / "reel-x.mp4", ReelStyle())
+    assert path.exists() and not (tmp_path / "reel-x.part.mp4").exists()
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height",
+         "-of", "csv=p=0", str(path)],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    assert "h264,1080,1920" in probe
+    assert "aac" in probe

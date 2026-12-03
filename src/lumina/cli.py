@@ -6,6 +6,7 @@
     lumina review      render and open the review page
     lumina approve ID  move a draft to the approved queue
     lumina reject ID   discard a draft
+    lumina reel ID     render a text reel for a draft
     lumina publish     post approved drafts
     lumina status      counts by stage
 """
@@ -23,6 +24,7 @@ from .compose import write_draft
 from .config import ASSET_DIR, ConfigError, load_config
 from .models import Draft, Stage
 from .publish import InstagramPublisher, PublishError, get_publisher
+from .reels import ReelError, attach_reel, ffmpeg_path
 from .sources import find_topics, load_library
 from .sources.peers import PeerLookupError, analyse, fetch_peer
 from .store import (
@@ -93,7 +95,29 @@ def doctor() -> None:
                 fg="yellow",
             )
     else:
-        click.secho(f"  · no assets in {ASSET_DIR} (drafts will be caption-only)", fg="yellow")
+        fallback = (
+            "drafts will get text reels"
+            if config.get("reels.when", "missing_media") != "never"
+            else "drafts will be caption-only"
+        )
+        click.secho(f"  · no assets in {ASSET_DIR} ({fallback})", fg="yellow")
+
+    try:
+        reels_when = config.reels_when
+    except ConfigError as exc:
+        reels_when = "never"
+        problems.append(str(exc))
+        click.secho(f"  ✗ {exc}", fg="red")
+    if reels_when != "never":
+        if ffmpeg_path():
+            click.secho(f"  ✓ text reels on ({reels_when}), ffmpeg found", fg="green")
+        else:
+            problems.append("reels are on but ffmpeg is not installed")
+            click.secho(
+                "  ✗ reels are on but ffmpeg is not installed "
+                "(install it, or set reels.when: never)",
+                fg="red",
+            )
 
     missing = config.credentials.missing_for_publish()
     if missing:
@@ -126,9 +150,27 @@ def doctor() -> None:
     is_flag=True,
     help="Draft from saved peer angles (run `lumina peers` first) instead of web research.",
 )
-def discover(count: int | None, no_assets: bool, from_peers: bool) -> None:
+@click.option(
+    "--reels",
+    "reels_mode",
+    type=click.Choice(["missing_media", "always", "never"]),
+    default=None,
+    help="Override reels.when from config/brand.yaml for this run.",
+)
+def discover(
+    count: int | None, no_assets: bool, from_peers: bool, reels_mode: str | None
+) -> None:
     """Research what's current, pair it with your assets, write drafts."""
     config = _load()
+    try:
+        reels_mode = reels_mode or config.reels_when
+    except ConfigError as exc:
+        raise click.ClickException(str(exc)) from exc
+    if reels_mode != "never" and not ffmpeg_path():
+        raise click.ClickException(
+            "Reels are on but ffmpeg is not installed. Install it, or run with "
+            "--reels never."
+        )
 
     unfilled = config.unfilled_fields()
     if unfilled:
@@ -168,8 +210,11 @@ def discover(count: int | None, no_assets: bool, from_peers: bool) -> None:
     for topic in topics:
         click.echo(f"    · {topic.title}")
 
-    assets = [] if no_assets else load_library(exclude_ids=used_asset_ids())
-    if not no_assets and not assets:
+    skip_library = no_assets or reels_mode == "always"
+    assets = [] if skip_library else load_library(exclude_ids=used_asset_ids())
+    if not skip_library and not assets and reels_mode == "missing_media":
+        click.secho("  no unused assets available, so each draft gets a text reel", fg="cyan")
+    elif not skip_library and not assets:
         click.secho(
             "  no unused assets available — drafting captions without media",
             fg="yellow",
@@ -192,6 +237,15 @@ def discover(count: int | None, no_assets: bool, from_peers: bool) -> None:
         except Exception as exc:  # noqa: BLE001
             click.secho(f"  ✗ {topic.title}: {exc}", fg="red")
             continue
+
+        if draft.asset_filename is None and reels_mode != "never":
+            try:
+                attach_reel(config, draft)
+            except Exception as exc:  # noqa: BLE001 — keep the caption, flag the reel
+                click.secho(
+                    f"  ! reel failed for {draft.id}, saved without media: {exc}",
+                    fg="yellow",
+                )
 
         save(draft)
         written.append(draft)
@@ -350,6 +404,52 @@ def reject(draft_id: str, note: str) -> None:
     draft.review_note = note
     move(draft, Stage.REJECTED)
     click.secho(f"✓ rejected {draft_id}", fg="yellow")
+
+
+@cli.command()
+@click.argument("draft_id")
+@click.option(
+    "--replace",
+    is_flag=True,
+    help="Swap out media the draft already has. The old file is left in place.",
+)
+def reel(draft_id: str, replace: bool) -> None:
+    """Render a text reel for a draft and attach it as the draft's media.
+
+    Running it again writes a fresh script and re-renders. An approved draft
+    goes back to the queue, because what you approved has changed.
+    """
+    config = _load()
+    found = find(draft_id)
+    if not found:
+        raise click.ClickException(f"No draft with id {draft_id}.")
+
+    draft, _ = found
+    if draft.stage in (Stage.PUBLISHED, Stage.REJECTED):
+        raise click.ClickException(f"{draft_id} is {draft.stage.value}; nothing to change.")
+    is_own_reel = bool(draft.reel_script)
+    if draft.asset_filename and not is_own_reel and not replace:
+        raise click.ClickException(
+            f"{draft_id} already uses {draft.asset_filename}. "
+            "Pass --replace to swap it for a text reel."
+        )
+
+    click.secho("Writing and rendering the reel…", fg="cyan")
+    try:
+        path = attach_reel(config, draft)
+    except ReelError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    if draft.stage is Stage.APPROVED:
+        draft.reviewed_at = None
+        move(draft, Stage.QUEUE)
+        click.secho("  media changed, so the draft is back in the queue for review", fg="yellow")
+    else:
+        save(draft)
+
+    click.secho(f"✓ {path}", fg="green")
+    for line in draft.reel_script:
+        click.echo(f"    {line}")
 
 
 # --------------------------------------------------------------------------

@@ -122,6 +122,9 @@ class Draft(BaseModel):
     rationale: str = ""
     """Why the agent paired this asset with this topic. Read this on review."""
 
+    reel_script: list[str] = Field(default_factory=list)
+    """On-screen lines, in order, when the media is a generated text reel."""
+
     scheduled_for: str | None = None
 
     # Set once the draft leaves the queue.

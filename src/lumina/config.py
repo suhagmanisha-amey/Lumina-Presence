@@ -11,6 +11,7 @@ import yaml
 from dotenv import load_dotenv
 
 FILL_ME = "FILL_ME"
+REEL_MODES = ("missing_media", "always", "never")
 
 # Repo root, derived from this file's location: src/lumina/config.py -> ../../
 ROOT = Path(__file__).resolve().parents[2]
@@ -95,6 +96,16 @@ class Config:
     @property
     def allow_autopublish(self) -> bool:
         return bool(self.get("safety.allow_autopublish", False))
+
+    @property
+    def reels_when(self) -> str:
+        """When discovery renders a text reel: missing_media, always, or never."""
+        value = str(self.get("reels.when", "missing_media") or "missing_media").strip().lower()
+        if value not in REEL_MODES:
+            raise ConfigError(
+                f"reels.when is '{value}'; it must be one of: {', '.join(REEL_MODES)}."
+            )
+        return value
 
     @property
     def max_posts_per_day(self) -> int:

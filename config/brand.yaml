@@ -68,6 +68,22 @@ content:
     # Appended verbatim to the end of every caption. Leave "" for none.
     call_to_action: "Follow @lumina_empowering_you for more from The Lumina Method."
 
+reels:
+  # Text reels: the draft's key lines shown one at a time on a plain background,
+  # rendered locally (needs ffmpeg) and posted as an Instagram Reel.
+  #   missing_media  a draft with no photo or video from assets/library gets a reel
+  #   always         every draft becomes a reel; the library is not used
+  #   never          no reels
+  when: missing_media
+  # Colours as hex. Change these to the Lumina palette.
+  background: "#121212"
+  text: "#F4F1EA"
+  accent: "#B8B2A7"
+  # Path to a .ttf font file. Leave "" to use a built-in serif.
+  font: ""
+  # Small line at the foot of every reel. Leave "" to show the brand name.
+  handle: "@lumina_empowering_you"
+
 schedule:
   # How many drafts a discovery run should produce.
   drafts_per_run: 3
